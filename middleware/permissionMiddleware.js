@@ -1,9 +1,13 @@
-/* PERMISSION BASED */
 export const checkPermission = (permission) => {
-    return (req, res, next) => {
-        if (!req.user.permissions.includes(permission))
-            return res.status(403).json({ message: "Permission denied" });
+  return (req, res, next) => {
+    const permissions = Array.isArray(req.user?.permissions)
+      ? req.user.permissions
+      : [];
 
-        next();
-    };
+    if (!permissions.includes(permission) && req.user?.role !== "ADMIN") {
+      return res.status(403).json({ message: "Permission denied" });
+    }
+
+    return next();
+  };
 };

@@ -1,11 +1,11 @@
-﻿import express from "express";
+import express from "express";
 import {
   createIncome,
   deleteIncome,
   downloadIncome,
   getIncomes,
   updateIncome,
-} from "../controllers/IncomeController.js";
+} from "../controllers/incomeController.js";
 import { protect } from "../middleware/authMiddleware.js";
 
 const router = express.Router();

@@ -1,10 +1,12 @@
 import User from "../models/User.js";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import {
   generateAccessToken,
   generateRefreshToken,
+  verifyRefreshToken,
 } from "../utils/generateTokens.js";
+import { hashToken } from "../utils/hashToken.js";
+import { isValidEmail, validatePassword } from "../utils/password.js";
 
 const publicUser = (user) => ({
   id: String(user._id),
@@ -23,6 +25,11 @@ const refreshCookieOptions = () => ({
   path: "/",
 });
 
+const clearRefreshCookie = (res) => {
+  const { maxAge, ...options } = refreshCookieOptions();
+  res.clearCookie("refreshToken", options);
+};
+
 const normalizeImagePath = (file) => {
   if (!file) return undefined;
   return `/uploads/${file.filename}`;
@@ -32,9 +39,18 @@ const validateCredentials = ({ name, email, password }) => {
   if (name !== undefined && !String(name).trim()) {
     return "Name is required";
   }
-  if (!String(email || "").trim()) {
+  if (name !== undefined && String(name).trim().length > 80) {
+    return "Name must be at most 80 characters";
+  }
+
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  if (!normalizedEmail) {
     return "Email is required";
   }
+  if (!isValidEmail(normalizedEmail)) {
+    return "A valid email is required";
+  }
+
   if (!String(password || "")) {
     return "Password is required";
   }
@@ -50,6 +66,11 @@ export const register = async (req, res) => {
     const validationError = validateCredentials({ name, email, password });
     if (validationError) {
       return res.status(400).json({ message: validationError });
+    }
+
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      return res.status(400).json({ message: passwordError });
     }
 
     if (await User.findOne({ email })) {
@@ -93,7 +114,7 @@ export const login = async (req, res) => {
     const accessToken = generateAccessToken(user);
     const refreshToken = generateRefreshToken(user);
 
-    user.refreshToken = refreshToken;
+    user.refreshToken = hashToken(refreshToken);
     await user.save();
 
     res.cookie("refreshToken", refreshToken, refreshCookieOptions());
@@ -115,24 +136,24 @@ export const refreshAccessToken = async (req, res) => {
   }
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_REFRESH_SECRET);
+    const decoded = verifyRefreshToken(token);
     const user = await User.findById(decoded.id);
 
-    if (!user || user.refreshToken !== token) {
-      res.clearCookie("refreshToken", { path: "/" });
+    if (!user || user.refreshToken !== hashToken(token)) {
+      clearRefreshCookie(res);
       return res.status(401).json({ message: "Refresh token revoked" });
     }
 
     const accessToken = generateAccessToken(user);
     const newRefreshToken = generateRefreshToken(user);
 
-    user.refreshToken = newRefreshToken;
+    user.refreshToken = hashToken(newRefreshToken);
     await user.save();
     res.cookie("refreshToken", newRefreshToken, refreshCookieOptions());
 
     return res.json({ accessToken });
   } catch (error) {
-    res.clearCookie("refreshToken", { path: "/" });
+    clearRefreshCookie(res);
     return res.status(403).json({ message: "Token expired or invalid" });
   }
 };
@@ -142,10 +163,13 @@ export const logoutUser = async (req, res) => {
     const token = req.cookies?.refreshToken;
 
     if (token) {
-      await User.updateOne({ refreshToken: token }, { refreshToken: "" });
+      await User.updateOne(
+        { refreshToken: hashToken(token) },
+        { refreshToken: "" }
+      );
     }
 
-    res.clearCookie("refreshToken", { path: "/" });
+    clearRefreshCookie(res);
     return res.json({ message: "Logged out successfully" });
   } catch (error) {
     return res.status(500).json({ message: error.message });

@@ -1,5 +1,6 @@
 import User from "../models/User.js";
 import bcrypt from "bcryptjs";
+import { isValidEmail, validatePassword } from "../utils/password.js";
 
 const allowedPermissions = ["CAN_EDIT_EXPENSE", "CAN_DELETE_EXPENSE"];
 
@@ -28,6 +29,21 @@ export const createUser = async (req, res) => {
       return res
         .status(400)
         .json({ message: "Name, email and password are required" });
+    }
+
+    if (name.length > 80) {
+      return res
+        .status(400)
+        .json({ message: "Name must be at most 80 characters" });
+    }
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ message: "A valid email is required" });
+    }
+
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      return res.status(400).json({ message: passwordError });
     }
 
     if (await User.findOne({ email })) {
@@ -84,6 +100,16 @@ export const updateMe = async (req, res) => {
 
     if (!name || !email) {
       return res.status(400).json({ message: "Name and email are required" });
+    }
+
+    if (name.length > 80) {
+      return res
+        .status(400)
+        .json({ message: "Name must be at most 80 characters" });
+    }
+
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ message: "A valid email is required" });
     }
 
     const emailTaken = await User.findOne({

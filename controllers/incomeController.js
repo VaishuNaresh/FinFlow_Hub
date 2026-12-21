@@ -1,4 +1,4 @@
-import mongoose from "mongoose";
+﻿import mongoose from "mongoose";
 import ExcelJS from "exceljs";
 import Income from "../models/Income.js";
 
@@ -7,22 +7,35 @@ const parseAmount = (value) => {
   return Number.isFinite(amount) && amount >= 0 ? amount : null;
 };
 
+const parseDate = (value) => {
+  const date = value ? new Date(value) : new Date();
+  if (Number.isNaN(date.getTime())) return null;
+  const today = new Date();
+  today.setHours(23, 59, 59, 999);
+  if (date > today) return null;
+  return date;
+};
+
 export const createIncome = async (req, res) => {
   try {
     const source = String(req.body.source || "").trim();
     const amount = parseAmount(req.body.amount);
+    const date = parseDate(req.body.date);
 
     if (!source || amount === null) {
       return res.status(400).json({
         message: "A valid source and amount are required",
       });
     }
+    if (!date) {
+      return res.status(400).json({ message: "Date cannot be in the future" });
+    }
 
     const income = await Income.create({
       icon: String(req.body.icon || "💰"),
       source,
       amount,
-      date: req.body.date || Date.now(),
+      date,
       user: req.user._id,
     });
 
@@ -36,6 +49,46 @@ export const getIncomes = async (req, res) => {
   try {
     const incomes = await Income.find({ user: req.user._id }).sort({ date: -1 });
     return res.json(incomes);
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+};
+
+export const updateIncome = async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: "Invalid income id" });
+    }
+
+    const source = String(req.body.source || "").trim();
+    const amount = parseAmount(req.body.amount);
+    const date = parseDate(req.body.date);
+
+    if (!source || amount === null) {
+      return res.status(400).json({
+        message: "A valid source and amount are required",
+      });
+    }
+    if (!date) {
+      return res.status(400).json({ message: "Date cannot be in the future" });
+    }
+
+    const income = await Income.findOneAndUpdate(
+      { _id: req.params.id, user: req.user._id },
+      {
+        icon: String(req.body.icon || "💰"),
+        source,
+        amount,
+        date,
+      },
+      { new: true, runValidators: true }
+    );
+
+    if (!income) {
+      return res.status(404).json({ message: "Income not found" });
+    }
+
+    return res.json(income);
   } catch (error) {
     return res.status(500).json({ message: error.message });
   }
